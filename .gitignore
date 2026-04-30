@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Env (keep .env.example if present)
+.env
+.env.local
+.env.*.local
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local agent / MCP / tooling state (per-machine)
+.claude/
+.codex/
+.copilot/
+.cursor/
+.forge/
+.gemini/
+.goose/
+.playwright-mcp/
