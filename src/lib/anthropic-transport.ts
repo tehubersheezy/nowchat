@@ -3,34 +3,11 @@ import {
   streamText,
   convertToModelMessages,
   stepCountIs,
-  tool,
-  zodSchema,
   type ChatTransport,
   type UIMessage,
   type UIMessageChunk,
 } from "ai";
-import { z } from "zod";
-
-const SYSTEM_PROMPT = `You are a helpful assistant in a browser-based chat. You can call \`render_chart\` to display Apache ECharts visualizations inline whenever a chart would communicate data more clearly than prose. The argument is a standard ECharts option object (see https://echarts.apache.org/en/option.html). Prefer charts for time series, comparisons, and distributions; otherwise just answer in text.`;
-
-const renderChartTool = tool({
-  description:
-    "Render an Apache ECharts chart inline in the chat. Use whenever a visualization would help.",
-  inputSchema: zodSchema(
-    z.object({
-      title: z
-        .string()
-        .optional()
-        .describe("Optional title shown above the chart."),
-      option: z
-        .record(z.string(), z.unknown())
-        .describe(
-          "An ECharts option object. Must be a standalone, valid configuration.",
-        ),
-    }),
-  ),
-  execute: async () => ({ ok: true }),
-});
+import { buildAgentConfig, type Persona } from "@/lib/agent-config";
 
 export const MODELS = [
   { id: "claude-opus-4-7", label: "Opus 4.7" },
@@ -45,6 +22,12 @@ export const DEFAULT_MODEL: ModelId = "claude-sonnet-4-6";
 export interface BrowserAnthropicTransportOptions {
   apiKey: string;
   model?: string;
+  /**
+   * Persona for tool/prompt scoping. Defaults to "all" (every tool exposed).
+   * When persona detection or per-thread persona is wired up, supply it here.
+   */
+  persona?: Persona;
+  /** Override the assembled system prompt entirely. Rarely needed. */
   system?: string;
 }
 
@@ -65,15 +48,17 @@ export class BrowserAnthropicChatTransport
       },
     });
 
+    const { systemPrompt, tools } = buildAgentConfig(
+      this.opts.persona ?? "all",
+    );
+
     const result = streamText({
       model: provider(this.opts.model ?? DEFAULT_MODEL),
-      system: this.opts.system ?? SYSTEM_PROMPT,
+      system: this.opts.system ?? systemPrompt,
       messages: await convertToModelMessages(messages),
       abortSignal,
-      stopWhen: stepCountIs(5),
-      tools: {
-        render_chart: renderChartTool,
-      },
+      stopWhen: stepCountIs(8),
+      tools,
     });
 
     return result.toUIMessageStream();

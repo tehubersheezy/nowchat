@@ -243,7 +243,12 @@ const AssistantMessage: FC = () => {
           groupBy={(part) => {
             if (part.type === "reasoning")
               return ["group-chainOfThought", "group-reasoning"];
-            if (part.type === "tool-call")
+            if (
+              part.type === "tool-call" &&
+              part.toolName !== "render_chart" &&
+              part.toolName !== "render_catalog_form" &&
+              part.toolName !== "render_catalog_items"
+            )
               return ["group-chainOfThought", "group-tool"];
             return null;
           }}

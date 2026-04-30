@@ -23,5 +23,5 @@
     }
   },
   "include": ["src"],
-  "exclude": ["src/catalog"]
+  "exclude": ["src/**/__tests__/**", "src/**/*.test.ts", "src/**/*.test.tsx"]
 }
