@@ -1,17 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AssistantRuntimeProvider,
   AuiProvider,
+  Interactables,
   Suggestions,
   useAui,
+  type AssistantRuntime,
 } from "@assistant-ui/react";
 import { useChatRuntime } from "@assistant-ui/react-ai-sdk";
+import { PanelRightIcon } from "lucide-react";
 import { Thread } from "@/components/assistant-ui/thread";
+import { ContextDisplay } from "@/components/assistant-ui/context-display";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ChartToolUI } from "@/components/chart-tool";
-import { CatalogFormToolUI } from "@/components/catalog-form-tool";
-import { CatalogItemsToolUI } from "@/components/catalog-items-tool";
+import { Button } from "@/components/ui/button";
 import { SnowSettings } from "@/components/snow-settings";
+import { Workspace, useWorkspaceInteractable } from "@/components/workspace";
+import { WorkspaceToolUI } from "@/components/workspace-tool";
+import { SuggestFollowupsToolUI } from "@/components/suggest-followups-tool";
+import { ExportTranscriptButton } from "@/components/export-transcript-button";
 import {
   BrowserAnthropicChatTransport,
   DEFAULT_MODEL,
@@ -23,6 +29,12 @@ import { buildAgentConfig, type Persona } from "@/lib/agent-config";
 const API_KEY_STORAGE = "nowchat:anthropic_api_key";
 const MODEL_STORAGE = "nowchat:model";
 const PERSONA_STORAGE = "nowchat:persona";
+const VIEW_MODE_STORAGE = "nowchat:viewMode";
+
+type ViewMode = "thread" | "sidebar";
+
+const isViewMode = (value: string): value is ViewMode =>
+  value === "thread" || value === "sidebar";
 
 const PERSONA_OPTIONS: Array<{ id: Persona; label: string }> = [
   { id: "all", label: "All personas" },
@@ -78,95 +90,164 @@ function ApiKeyGate({ onSubmit }: { onSubmit: (key: string) => void }) {
   );
 }
 
-function ThreadWithSuggestions({
-  suggestions,
-}: {
-  suggestions: ReturnType<typeof buildAgentConfig>["suggestions"];
-}) {
+interface ChatProps {
+  apiKey: string;
+  model: ModelId;
+  persona: Persona;
+  viewMode: ViewMode;
+  onModelChange: (model: ModelId) => void;
+  onPersonaChange: (persona: Persona) => void;
+  onViewModeChange: (mode: ViewMode) => void;
+  onResetKey: () => void;
+}
+
+function Chat(props: ChatProps) {
+  const { apiKey, model, persona } = props;
+  const runtimeRef = useRef<AssistantRuntime | null>(null);
+  const transport = useMemo(
+    () =>
+      new BrowserAnthropicChatTransport({
+        apiKey,
+        model,
+        persona,
+        getRuntime: () => runtimeRef.current,
+      }),
+    [apiKey, model, persona],
+  );
+  const runtime = useChatRuntime({ transport });
+  runtimeRef.current = runtime;
+
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <ChatBody {...props} />
+    </AssistantRuntimeProvider>
+  );
+}
+
+function ChatBody(props: ChatProps) {
+  const { persona } = props;
+  const { suggestions } = useMemo(() => buildAgentConfig(persona), [persona]);
   const aui = useAui({
-    suggestions: Suggestions(
-      suggestions.map((s) => ({
-        title: s.title,
-        label: s.label,
-        prompt: s.prompt,
-      })),
-    ),
+    suggestions: Suggestions(suggestions),
+    interactables: Interactables(),
   });
+
   return (
     <AuiProvider value={aui}>
-      <Thread />
+      <WorkspaceToolUI />
+      <SuggestFollowupsToolUI />
+      <ChatLayout {...props} />
     </AuiProvider>
   );
 }
 
-function Chat({
-  apiKey,
+function ChatLayout({
   model,
   persona,
+  viewMode,
   onModelChange,
   onPersonaChange,
+  onViewModeChange,
   onResetKey,
-}: {
-  apiKey: string;
-  model: ModelId;
-  persona: Persona;
-  onModelChange: (model: ModelId) => void;
-  onPersonaChange: (persona: Persona) => void;
-  onResetKey: () => void;
-}) {
-  const transport = useMemo(
-    () => new BrowserAnthropicChatTransport({ apiKey, model, persona }),
-    [apiKey, model, persona],
-  );
-  const runtime = useChatRuntime({ transport });
-  const { suggestions } = useMemo(() => buildAgentConfig(persona), [persona]);
+}: ChatProps) {
+  const sidebar = viewMode === "sidebar";
+  const { artifact } = useWorkspaceInteractable(persona, sidebar);
+
+  const [hasUnviewed, setHasUnviewed] = useState(false);
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const isFirstArtifactRef = useRef(true);
+
+  useEffect(() => {
+    if (isFirstArtifactRef.current) {
+      isFirstArtifactRef.current = false;
+      return;
+    }
+    if (artifact.kind !== "empty" && viewModeRef.current === "thread") {
+      setHasUnviewed(true);
+    }
+  }, [artifact]);
+
+  useEffect(() => {
+    if (viewMode === "sidebar") setHasUnviewed(false);
+  }, [viewMode]);
 
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <ChartToolUI />
-      <CatalogFormToolUI />
-      <CatalogItemsToolUI />
-      <div className="flex h-full flex-col">
-        <header className="flex items-center justify-between border-b px-4 py-2 text-sm">
-          <span className="font-medium">nowchat</span>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="persona-picker"
-                className="text-muted-foreground"
-              >
-                Persona
-              </label>
-              <select
-                id="persona-picker"
-                value={persona}
-                onChange={(e) => {
-                  if (isPersona(e.target.value))
-                    onPersonaChange(e.target.value);
-                }}
-                className="rounded-md border bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                {PERSONA_OPTIONS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <SnowSettings />
-            <button
-              type="button"
-              onClick={onResetKey}
-              className="text-muted-foreground hover:text-foreground"
+    <div className="flex h-full flex-col">
+      <header className="flex items-center justify-between border-b px-4 py-2 text-sm">
+        <span className="font-medium">nowchat</span>
+        <div className="flex items-center gap-4">
+          <Button
+            type="button"
+            variant={sidebar ? "secondary" : "ghost"}
+            size="icon-sm"
+            onClick={() => onViewModeChange(sidebar ? "thread" : "sidebar")}
+            aria-label={sidebar ? "Collapse workspace" : "Open workspace pane"}
+            aria-pressed={sidebar}
+            className="relative"
+          >
+            <PanelRightIcon />
+            {hasUnviewed ? (
+              <span
+                aria-hidden
+                className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-primary ring-2 ring-background"
+              />
+            ) : null}
+          </Button>
+          <ExportTranscriptButton
+            persona={persona}
+            model={model}
+            viewMode={viewMode}
+          />
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="persona-picker"
+              className="text-muted-foreground"
             >
-              Reset API key
-            </button>
+              Persona
+            </label>
+            <select
+              id="persona-picker"
+              value={persona}
+              onChange={(e) => {
+                if (isPersona(e.target.value))
+                  onPersonaChange(e.target.value);
+              }}
+              className="rounded-md border bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              {PERSONA_OPTIONS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
           </div>
-        </header>
-        <div className="min-h-0 flex-1">
-          <ThreadWithSuggestions suggestions={suggestions} />
+          <SnowSettings />
+          <button
+            type="button"
+            onClick={onResetKey}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            Reset API key
+          </button>
         </div>
-        <footer className="flex items-center justify-end gap-2 border-t px-4 py-2 text-sm">
+      </header>
+      <div
+        className="min-h-0 flex-1 grid grid-rows-1 transition-[grid-template-columns] duration-200 ease-out"
+        style={{
+          gridTemplateColumns: sidebar ? "1fr 480px" : "0fr 1fr",
+        }}
+      >
+        <div className="min-w-0 min-h-0 overflow-hidden border-r">
+          <Workspace artifact={artifact} />
+        </div>
+        <div className="min-w-0 min-h-0 overflow-hidden">
+          <Thread />
+        </div>
+      </div>
+      <footer className="flex items-center justify-end gap-4 border-t px-4 py-2 text-sm">
+        <ContextDisplay.Bar modelContextWindow={200_000} />
+        <div className="flex items-center gap-2">
           <label htmlFor="model-picker" className="text-muted-foreground">
             Model
           </label>
@@ -184,9 +265,9 @@ function Chat({
               </option>
             ))}
           </select>
-        </footer>
-      </div>
-    </AssistantRuntimeProvider>
+        </div>
+      </footer>
+    </div>
   );
 }
 
@@ -194,10 +275,14 @@ export default function App() {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [model, setModel] = useState<ModelId>(DEFAULT_MODEL);
   const [persona, setPersona] = useState<Persona>("all");
+  const [viewMode, setViewMode] = useState<ViewMode>("thread");
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    const storedKey = window.localStorage.getItem(API_KEY_STORAGE);
+    const storedKey =
+      window.localStorage.getItem(API_KEY_STORAGE) ??
+      import.meta.env.VITE_ANTHROPIC_API_KEY ??
+      null;
     if (storedKey) setApiKey(storedKey);
 
     const storedModel = window.localStorage.getItem(MODEL_STORAGE);
@@ -205,6 +290,10 @@ export default function App() {
 
     const storedPersona = window.localStorage.getItem(PERSONA_STORAGE);
     if (storedPersona && isPersona(storedPersona)) setPersona(storedPersona);
+
+    const storedViewMode = window.localStorage.getItem(VIEW_MODE_STORAGE);
+    if (storedViewMode && isViewMode(storedViewMode))
+      setViewMode(storedViewMode);
 
     setHydrated(true);
   }, []);
@@ -229,6 +318,11 @@ export default function App() {
     setPersona(next);
   };
 
+  const handleViewModeChange = (next: ViewMode) => {
+    window.localStorage.setItem(VIEW_MODE_STORAGE, next);
+    setViewMode(next);
+  };
+
   if (!hydrated) return null;
   return (
     <TooltipProvider>
@@ -238,8 +332,10 @@ export default function App() {
           apiKey={apiKey}
           model={model}
           persona={persona}
+          viewMode={viewMode}
           onModelChange={handleModelChange}
           onPersonaChange={handlePersonaChange}
+          onViewModeChange={handleViewModeChange}
           onResetKey={handleReset}
         />
       ) : (

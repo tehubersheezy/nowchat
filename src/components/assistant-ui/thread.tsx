@@ -19,6 +19,7 @@ import {
 import { ToolFallback } from "@/components/assistant-ui/tool-fallback";
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
+import { FollowUpSuggestions } from "@/components/follow-up-suggestions";
 import { cn } from "@/lib/utils";
 import {
   ActionBarMorePrimitive,
@@ -78,6 +79,7 @@ export const Thread: FC = () => {
 
           <ThreadPrimitive.ViewportFooter className="aui-thread-viewport-footer sticky bottom-0 mt-auto flex flex-col gap-4 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
             <ThreadScrollToBottom />
+            <FollowUpSuggestions />
             <Composer />
           </ThreadPrimitive.ViewportFooter>
         </div>
@@ -245,9 +247,8 @@ const AssistantMessage: FC = () => {
               return ["group-chainOfThought", "group-reasoning"];
             if (
               part.type === "tool-call" &&
-              part.toolName !== "render_chart" &&
-              part.toolName !== "render_catalog_form" &&
-              part.toolName !== "render_catalog_items"
+              part.toolName !== "update_workspace" &&
+              part.toolName !== "suggest_followups"
             )
               return ["group-chainOfThought", "group-tool"];
             return null;

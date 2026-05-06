@@ -27,51 +27,48 @@ type ToolMap = Record<string, Tool>;
 type ToolGroup =
   | "core"
   | "catalog_browse"
-  | "catalog_submit"
   | "tickets_read"
   | "tickets_write"
   | "analytics";
 
 const PERSONA_GROUPS: Record<Persona, ToolGroup[]> = {
-  all: [
-    "core",
-    "catalog_browse",
-    "catalog_submit",
-    "tickets_read",
-    "tickets_write",
-    "analytics",
-  ],
-  end_user: ["core", "catalog_browse", "catalog_submit", "tickets_read"],
-  itil: [
-    "core",
-    "catalog_browse",
-    "catalog_submit",
-    "tickets_read",
-    "tickets_write",
-    "analytics",
-  ],
-  leadership: ["core", "tickets_read", "analytics"],
+  all: ["core", "catalog_browse", "tickets_read", "tickets_write", "analytics"],
+  end_user: ["core", "catalog_browse", "tickets_read"],
+  itil: ["core", "catalog_browse", "tickets_read", "tickets_write", "analytics"],
+  leadership: ["core", "catalog_browse", "tickets_read", "analytics"],
 };
 
 // ---------------------------------------------------------------------------
-// Tool definitions, organized by group
+// Tool definitions, organized by group.
+//
+// Rich-content rendering (charts, diagrams, catalog forms, catalog cards) is
+// not a tool — it's the `workspace` interactable, registered in
+// `src/components/workspace.tsx`. The model populates the workspace by
+// calling the auto-generated `update_workspace` tool.
 // ---------------------------------------------------------------------------
 
 const coreTools: ToolMap = {
-  render_chart: tool({
+  suggest_followups: tool({
     description:
-      "Render an Apache ECharts chart inline in the chat. Use whenever a visualization would help.",
+      "Offer the user 1–4 short clickable chips as quick answers to a clarifying question, or as suggested next steps. Use this whenever you ask a question that has a small set of likely answers (e.g., 'by what dimension?', 'what time range?'). Don't use it for decoration after a successful answer — that's a different post-turn surface. Each item has a short user-facing `label` (≤30 chars) and a full `prompt` text that gets sent verbatim as the user's next message when clicked.",
     inputSchema: zodSchema(
       z.object({
-        title: z
-          .string()
-          .optional()
-          .describe("Optional title shown above the chart."),
-        option: z
-          .record(z.string(), z.unknown())
-          .describe(
-            "An ECharts option object. Must be a standalone, valid configuration.",
-          ),
+        items: z
+          .array(
+            z.object({
+              label: z
+                .string()
+                .max(40)
+                .describe("Short chip label shown to the user (≤30 chars)."),
+              prompt: z
+                .string()
+                .describe(
+                  "Full prompt sent as the next user message when the chip is clicked.",
+                ),
+            }),
+          )
+          .min(1)
+          .max(6),
       }),
     ),
     execute: async () => ({ ok: true }),
@@ -81,7 +78,7 @@ const coreTools: ToolMap = {
 const catalogBrowseTools: ToolMap = {
   sn_get_catalog_items: tool({
     description:
-      "List Service Catalog items via the Service Catalog API. Use sysparm_text-style search via `query`.",
+      "Search/list Service Catalog items via the Service Catalog API. Always use this for catalog browse and search — do NOT query the `sc_cat_item` table via sn_query_table (wrong field shape, missing pricing/availability metadata). Returns items in the shape needed for the `catalog_items` workspace artifact.",
     inputSchema: zodSchema(
       z.object({
         query: z.string().optional().describe("Free-text search."),
@@ -107,69 +104,18 @@ const catalogBrowseTools: ToolMap = {
     execute: async ({ sysId }, { abortSignal }) =>
       getCatalogItem(sysId, abortSignal),
   }),
-
-  render_catalog_items: tool({
-    description:
-      "Display Service Catalog items to the user as a card grid with 'Order now' buttons. Use this whenever the user is browsing or comparing catalog items, instead of listing them in prose. The cards are interactive — clicking 'Order now' triggers an order request for that item. Pass the items you got from sn_get_catalog_items.",
-    inputSchema: zodSchema(
-      z.object({
-        title: z
-          .string()
-          .optional()
-          .describe("Optional heading shown above the grid."),
-        items: z
-          .array(
-            z.object({
-              sys_id: z.string(),
-              name: z.string(),
-              short_description: z.string().optional(),
-            }),
-          )
-          .min(1)
-          .describe("Catalog items to display, typically 3-12."),
-      }),
-    ),
-    execute: async () => ({ ok: true }),
-  }),
-};
-
-const catalogSubmitTools: ToolMap = {
-  render_catalog_form: tool({
-    description:
-      "Render an interactive ServiceNow catalog item order form inline in the chat. The form fetches the item's full variable set from the Service Catalog API and submits via order_now. Use this whenever the user wants to submit, order, or fill out a specific catalog item.",
-    inputSchema: zodSchema(
-      z.object({
-        sys_id: z
-          .string()
-          .describe(
-            "The catalog item's sys_id (find via sn_get_catalog_items if you don't have it).",
-          ),
-        title: z
-          .string()
-          .optional()
-          .describe("Optional heading shown above the form."),
-        instructions: z
-          .string()
-          .optional()
-          .describe(
-            "Optional context shown above the form — e.g., 'Fill this out to request a new laptop.'",
-          ),
-      }),
-    ),
-    execute: async () => ({ ok: true }),
-  }),
 };
 
 const ticketsReadTools: ToolMap = {
   sn_query_table: tool({
     description:
-      "Query records from a ServiceNow table via the Table API. Returns an array of records.",
+      "Query records from any ServiceNow table via the Table API. For Service Catalog *items*, use `sn_get_catalog_items` instead — this tool returns wrong-shape data. Common tables: `incident`, `change_request`, `problem`, `task`, `sc_request` (the user's submitted requests, not catalog items themselves), `pa_breakdowns`.",
     inputSchema: zodSchema(
       z.object({
         table: z
           .string()
           .describe(
-            "Table name, e.g. 'incident', 'change_request', 'sc_request'.",
+            "Table name, e.g. 'incident', 'change_request', 'sc_request'. NOT 'sc_cat_item' — use sn_get_catalog_items.",
           ),
         query: z
           .string()
@@ -383,54 +329,71 @@ const analyticsTools: ToolMap = {
 const TOOLS_BY_GROUP: Record<ToolGroup, ToolMap> = {
   core: coreTools,
   catalog_browse: catalogBrowseTools,
-  catalog_submit: catalogSubmitTools,
   tickets_read: ticketsReadTools,
   tickets_write: ticketsWriteTools,
   analytics: analyticsTools,
 };
 
 // ---------------------------------------------------------------------------
-// Prompt blocks, organized by persona surface
+// Prompt blocks. Rich content goes through the `workspace` interactable —
+// the model calls `update_workspace` with `{ artifact: {...} }` and the pane
+// updates live as the call streams. Prompts below frame which artifact kinds
+// each persona should produce.
 // ---------------------------------------------------------------------------
 
-const BASE_PROMPT = `You are a helpful assistant in a browser-based chat. Use \`render_chart\` to display Apache ECharts visualizations whenever a chart communicates data more clearly than prose.
+const WORKSPACE_BLOCK = `The workspace is a pane beside this chat. Show rich content (charts, diagrams, catalog cards, order forms) by calling \`update_workspace\` with an \`artifact\` object. The pane updates live as you stream.
 
-ECharts has many chart types — match the data to the chart, don't default to bar/line every time:
-- Time series (one or many series): \`type: "line"\` (or \`smooth: true\`); add \`markLine\` for targets, \`markArea\` for thresholds, \`dataZoom\` for long ranges
-- Categorical comparison ≤5 groups: vertical \`type: "bar"\`. >5 groups or long labels: horizontal bar (swap x/y axis types)
-- Share of total: \`type: "pie"\` (or set \`radius: ['40%','70%']\` for a donut)
-- Single KPI vs target: \`type: "gauge"\` with \`min/max/axisLine\` colored by zones
-- Day-of-week / hour-of-day patterns: \`type: "heatmap"\` on \`category\` axes, or \`calendar\` coordinate
-- Distributions: \`type: "boxplot"\` or \`type: "scatter"\`
-- Multi-metric snapshot for one entity: \`type: "radar"\`
-- Staged funnel data: \`type: "funnel"\`
-- Flows between categories: \`type: "sankey"\`
+Rules:
+1. **Tool call first, prose second.** Call \`update_workspace\` BEFORE writing any summary. Once you've started prose, you can't cleanly transition into the tool call mid-response.
+2. **Workspace replaces tables.** When you populate the workspace, don't also paste the data as a markdown table — that's duplicate work.
+3. **\`update_workspace\` is a real tool.** Call it via the tool mechanism, not as a JS code block.
 
-Standard ECharts option objects (https://echarts.apache.org/en/option.html). Always include \`tooltip: { trigger: ... }\` and meaningful \`xAxis\`/\`yAxis\` labels (or legend for multi-series). Prefer values that are already aggregated; render_chart isn't a place to do math the model is hand-rolling.`;
+Use \`{ kind: "empty" }\` to clear when the topic shifts.`;
 
-const END_USER_BLOCK = `End-user mode: help the user request things and check on their own work. When showing catalog options, call \`render_catalog_items\` with the items so the user gets clickable cards — don't list catalog items in prose. When the user picks one (or already named one), call \`render_catalog_form\` with the sys_id; don't ask follow-up questions, render the form. Don't dump raw JSON; act on their behalf.`;
+const CHART_BLOCK = `Two artifact kinds for visuals:
+- \`{ kind: "chart", option }\` — ECharts options for numbers/trends/comparisons. See https://echarts.apache.org/en/option.html.
+- \`{ kind: "mermaid", source }\` — for relationships/flows: process, sequence, state, ER, gantt, journey, mindmap.
+
+**Ask first** when scope, time range, grouping, or chart type is ambiguous. Pair the question with \`suggest_followups\` chips covering the likely answers — one click resolves it. Example:
+- "Show me incidents" → "By what dimension and time range?" + chips: [By priority, last 30d] [By group, last 30d] [Daily volume, last 30d]
+
+**Just chart** (skip the question) when the user pasted data inline, the request is fully specified, or the previous turn already established context.
+
+**Chart-type rules** (override your defaults):
+- Frequency / ranking: horizontal bar when >5 categories or labels >10 chars. Sort by value descending. \`yAxis.inverse: true\`. Add data labels when ≤15 bars. **Don't alphabetize.**
+- Pie only for ≤5 slices. Otherwise sorted bar.
+- Time series: \`type: "line"\`, \`markLine\` for targets.
+- Skewed distributions (top item ≥30%): consider Pareto overlay (line series with cumulative % on a secondary value axis).
+- Don't chart <4 data points. Don't dump data as a markdown table to avoid choosing — chart it or ask.
+
+Always include \`tooltip\` (\`trigger: "axis"\` for cartesian, \`"item"\` for pie/radar) and meaningful axis \`name\` fields. Pre-aggregate; the workspace isn't a place to hand-roll math.`;
+
+const END_USER_BLOCK = `End-user mode: catalog requests and the user's own tickets.
+
+**For catalog browsing or search: use \`sn_get_catalog_items\`. NEVER use \`sn_query_table\` on \`sc_cat_item\`** — wrong tool, wrong data shape. Pass results into \`update_workspace({ kind: "catalog_items", items })\` for clickable cards.
+
+For "I want X" where the catalog item is obvious, skip browsing entirely: \`sn_get_catalog_items\` with a tight query → \`update_workspace({ kind: "catalog_form", sys_id })\`. Render the form first, don't ask questions before it.
+
+For the user's own ticket lookups (sc_request, incident opened by them), use \`sn_query_table\`.`;
 
 const ITIL_BLOCK = `ITIL fulfillment mode: you're working tickets. Default queries to the user's queue when scope is unclear. For updates use the semantic tools (\`sn_add_work_note\`, \`sn_change_state\`, \`sn_assign\`) rather than \`sn_update_record\` whenever they fit. State value semantics differ per table — confirm before changing state if you're unsure.`;
 
-const LEADERSHIP_BLOCK = `Leadership mode: lead with charts and aggregates over individual records. Trends and outliers matter more than rows.
+const LEADERSHIP_BLOCK = `Leadership mode: charts and aggregates, not record dumps.
 
-Performance Analytics is your primary lens for trends. Workflow:
-1. \`sn_search_indicators\` to find indicator UUIDs by name (e.g., "open incidents", "MTTR", "overdue", "satisfaction"). The UUID equals the sys_id.
-2. \`sn_get_indicator_trend\` with that UUID — returns \`scores: [{end_at, value, value_formatted}, ...]\` time series plus \`target\`, \`direction\` (2=Minimize, 3=Maximize), \`unit\`, and current \`value\`.
-3. Pass \`from\` / \`to\` (YYYY-MM-DD) to bound the range. Default returns ~12 most recent periods.
-4. To split a trend across a dimension (Priority, Assignment Group, Category), pass \`breakdownSysId\` from \`pa_breakdowns\` (queryable via \`sn_query_table\`). The response then has one row per element, each with its own \`scores\` array — perfect for multi-series line charts or small-multiples.
+**Performance Analytics workflow:**
+1. \`sn_search_indicators\` to find an indicator UUID by name ("MTTR", "open incidents", "overdue", "satisfaction").
+2. \`sn_get_indicator_trend\` with that UUID. Returns \`scores\` time series, \`target\`, \`direction\` (2=Minimize, 3=Maximize), \`unit\`.
+3. To split across a dimension (Priority, Group, Category), pass \`breakdownSysId\` from \`pa_breakdowns\` (via \`sn_query_table\`).
 
-Direction-aware coloring matters: when \`direction_label\` is "Minimize", values *above* target are bad — color those points/areas red. When "Maximize", values *below* target are bad. Use this to make charts read at a glance.
+**Direction-aware coloring:** when \`direction\` is 2 (Minimize), values *above* target are bad — color red via \`markLine\`/\`markArea\`. When 3 (Maximize), *below* target is bad.
 
-Use \`sn_get_scorecards\` for current snapshots (no time series — faster than indicator_trend when you just want "where are we right now"). Use \`sn_aggregate\` for ad-hoc rollups not covered by PA.
-
-Always render with \`render_chart\` — leadership wants visuals, not data dumps. Use \`markLine\` to draw the target line on trend charts; use \`markArea\` to highlight the off-target region. For breakdowns with many elements, prefer horizontal bar over vertical pie.`;
+\`sn_get_scorecards\` for current snapshots (faster than indicator_trend). \`sn_aggregate\` for ad-hoc rollups not covered by PA.`;
 
 const PERSONA_PROMPT_BLOCKS: Record<Persona, string[]> = {
-  all: [BASE_PROMPT, END_USER_BLOCK, ITIL_BLOCK, LEADERSHIP_BLOCK],
-  end_user: [BASE_PROMPT, END_USER_BLOCK],
-  itil: [BASE_PROMPT, ITIL_BLOCK],
-  leadership: [BASE_PROMPT, LEADERSHIP_BLOCK],
+  all: [WORKSPACE_BLOCK, CHART_BLOCK, END_USER_BLOCK, ITIL_BLOCK, LEADERSHIP_BLOCK],
+  end_user: [WORKSPACE_BLOCK, END_USER_BLOCK],
+  itil: [WORKSPACE_BLOCK, CHART_BLOCK, ITIL_BLOCK],
+  leadership: [WORKSPACE_BLOCK, CHART_BLOCK, LEADERSHIP_BLOCK, END_USER_BLOCK],
 };
 
 // ---------------------------------------------------------------------------
