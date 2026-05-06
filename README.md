@@ -29,7 +29,7 @@ side **workspace** pane that updates live as the model streams.
 ## Quickstart
 
 ```bash
-git clone https://github.com/ibrahimsafah/nowchat.git
+git clone https://github.com/tehubersheezy/nowchat.git
 cd nowchat
 npm install
 npm run dev
