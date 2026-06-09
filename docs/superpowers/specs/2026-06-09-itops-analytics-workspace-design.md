@@ -33,11 +33,14 @@ Directed by Abey:
 | Self-hosted deployment | follow-up message |
 | A backend routes both ServiceNow calls and AI calls | follow-up message |
 | Frontend stays on assistant-ui | follow-up message |
+| Greenfield — build fresh, don't carve down the old app | follow-up message |
 
 Assumed (flag if wrong):
 
-1. **Rebuild in place** in this repo (approach A below), keeping the polished
-   assistant-ui thread + workspace-pane components and git history.
+1. **Greenfield within this repo.** The legacy app is checkpointed in git
+   history and then removed; the new app is written from scratch as two
+   workspaces (`web/`, `server/`). A separate repo would lose the history and
+   the goal said "in this project".
 2. **Secrets move server-side.** SN credentials and AWS credentials are
    backend env config (`.env`), not browser localStorage. The API-key gate and
    SN settings dialog go away.
@@ -51,14 +54,13 @@ Assumed (flag if wrong):
 
 ## 3. Approaches considered
 
-- **A. In-place rebuild (chosen).** Add a `server/` package; move the agent
-  loop and SN client there; strip catalog/persona/write code; keep the
-  assistant-ui frontend and workspace artifact model. Lowest waste — the
-  thread UI, workspace interactable, ECharts renderer, and PA client code
-  carry over nearly intact.
-- **B. Greenfield repo.** Cleanest slate, but throws away working, tuned UI
-  components and the snow-client PA helpers for no architectural gain — the
-  parts worth deleting are cleanly separable anyway.
+- **A. In-place rebuild.** Carve the analytics surface out of the existing
+  app. Initially recommended; **overridden by Abey: greenfield**.
+- **B. Greenfield in this repo (chosen, directed).** Remove the legacy app
+  (it stays in git history), scaffold fresh `web/` + `server/` workspaces,
+  and write the new app from scratch with current canonical assistant-ui
+  scaffolding (`npx assistant-ui add`). Old code remains consultable via
+  history; nothing is carried over wholesale.
 - **C. Keep browser-direct AI + thin proxy.** Contradicts the directed
   backend architecture and keeps secrets in the browser. Rejected.
 
@@ -173,18 +175,31 @@ Thinking: start without a thinking config (Opus 4.8 default); optionally
 enable adaptive thinking later via the provider's
 `additionalModelRequestFields` once baseline behavior is validated.
 
-### What gets deleted
+### Repo layout (greenfield)
 
-- `src/catalog/**` (form engine, variables, policy/script runners, tests)
-- `src/lib/anthropic-transport.ts`, API-key gate, persona registry semantics
-  in `src/lib/agent-config.ts` (replaced by server-side agent config)
-- `snow-client.ts` write/catalog/order helpers; the browser SN client itself
-  (calls move server-side)
-- `src/components/snow-settings.tsx`, catalog card/form artifact components
-- `vite.config.ts` SN proxy plugin (replaced by a plain `/api` dev proxy)
-- Dependencies that become unused: `@ai-sdk/anthropic` (replaced by
-  `@ai-sdk/amazon-bedrock` server-side); audit `mermaid` stays, `zustand`
-  usage checked at implementation time.
+The legacy app (root `src/`, `vite.config.ts`, root tsconfigs, `index.html`,
+`skills/`) is deleted in one commit after the checkpoint; `docs/`, `CLAUDE.md`
+(rewritten), and `README.md` (rewritten) remain. New layout:
+
+```
+package.json          # npm workspaces root: web, server; dev/build/typecheck scripts
+web/                  # Vite + React 19 + TS + Tailwind v4 + assistant-ui
+server/               # Hono + AI SDK v6 + @ai-sdk/amazon-bedrock@4 + SN client
+.env.example          # SN_INSTANCE, SN_USERNAME, SN_PASSWORD, BEDROCK_REGION, BEDROCK_MODEL, AWS auth
+```
+
+Key integration facts (verified):
+
+- `@assistant-ui/react-ai-sdk` v6 line: client `useChatRuntime({ transport:
+  new AssistantChatTransport({ api: "/api/chat" }) })` forwards system +
+  frontend tools automatically; server consumes them via `frontendTools(tools)`
+  spread alongside server tools; multi-step via `stopWhen: stepCountIs(N)`;
+  respond with `result.toUIMessageStreamResponse()`.
+- `@ai-sdk/amazon-bedrock@^4` is the ai@6-compatible provider line; auth via
+  `apiKey` (Bedrock API key / `AWS_BEARER_TOKEN_BEDROCK`) or
+  `credentialProvider: fromNodeProviderChain()`.
+- Bedrock model IDs: `us.anthropic.claude-opus-4-8` (geo) /
+  `global.anthropic.claude-opus-4-8` (global) — no `-v1:0` suffix.
 
 ## 5. Error handling
 
