@@ -16,6 +16,10 @@ const HOP_BY_HOP = new Set([
   "proxy-authenticate",
   "content-encoding",
   "content-length",
+  // Strip the Basic-auth challenge so a ServiceNow 401 surfaces as a JSON
+  // error in-app instead of triggering the browser's native "Sign in to
+  // localhost" credential dialog.
+  "www-authenticate",
 ]);
 
 function snowProxy(): Plugin {

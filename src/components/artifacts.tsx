@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import * as echarts from "echarts";
 import mermaid from "mermaid";
 import { PackageIcon } from "lucide-react";
-import { useAui } from "@assistant-ui/react";
+import { useAui, useAuiState } from "@assistant-ui/react";
 import { Button } from "@/components/ui/button";
 
 mermaid.initialize({
@@ -115,8 +115,15 @@ export interface CatalogItemCardData {
 
 export function CatalogItemCard({ item }: { item: CatalogItemCardData }) {
   const api = useAui();
+  // Cards render in the workspace *while the agent is still streaming* (it calls
+  // update_workspace mid-run). Appending during an active run collides with the
+  // runtime's optimistic assistant message and corrupts the message tree
+  // ("a message with the same id already exists in the parent tree"), so block
+  // ordering until the run settles.
+  const isRunning = useAuiState((s) => s.thread.isRunning);
 
   const handleOrder = () => {
+    if (isRunning) return;
     api.thread().append({
       role: "user",
       content: [
@@ -147,6 +154,7 @@ export function CatalogItemCard({ item }: { item: CatalogItemCardData }) {
         type="button"
         size="sm"
         onClick={handleOrder}
+        disabled={isRunning}
         className="self-end"
       >
         Order now

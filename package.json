@@ -3,6 +3,16 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "description": "Browser-only AI chat assistant for ServiceNow — catalog ordering, ticket fulfillment, and analytics in one persona-aware conversation.",
+  "license": "MIT",
+  "homepage": "https://github.com/tehubersheezy/nowchat",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tehubersheezy/nowchat.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tehubersheezy/nowchat/issues"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

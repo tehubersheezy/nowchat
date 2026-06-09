@@ -6,8 +6,20 @@ export interface SnowCredentials {
   password: string;
 }
 
+function envSnowCredentials(): SnowCredentials | null {
+  const instance = import.meta.env.VITE_SN_INSTANCE;
+  const username = import.meta.env.VITE_SN_USERNAME;
+  const password = import.meta.env.VITE_SN_PASSWORD;
+  if (!instance || !username || !password) return null;
+  return { instance, username, password };
+}
+
 export function loadSnowCredentials(): SnowCredentials | null {
   if (typeof window === "undefined") return null;
+  // .env (VITE_SN_*) is authoritative for dev — it wins over any saved
+  // localStorage creds so a stale/wrong saved password can't shadow it.
+  const fromEnv = envSnowCredentials();
+  if (fromEnv) return fromEnv;
   const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
   try {
