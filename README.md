@@ -1,142 +1,90 @@
 # nowchat
 
-> A browser-only AI chat assistant for ServiceNow. Order from the catalog,
-> work tickets, or explore your data — all in one conversation, with charts,
-> diagrams, and live ServiceNow forms rendered inline.
+A chat workspace where IT operations leaders get a lay of the land from live
+ServiceNow data. Ask in plain language; the agent queries your instance —
+Table API, Aggregate API (GlideAggregate), and Performance Analytics — and
+renders Apache ECharts visualizations on the fly in a workspace pane beside
+the conversation.
 
-There is no backend. The page talks directly to Anthropic and to your
-ServiceNow instance. Users supply their own API key and credentials through
-the UI; nothing is stored on a server.
+![Incident volume line chart](docs/images/v2-line-chart.png)
 
-![nowchat empty state](docs/images/layout-sidebar-mode.png)
+The agent understands the ITSM data model (incidents, problems, changes,
+requested items, affected CIs, SLAs) and proactively guides process owners,
+team leads, and directors toward best-practice KPIs — MTTR, SLA attainment,
+reopen rate, change success rate, emergency-change %, backlog aging, and
+more. When a request is ambiguous it asks, with one-click follow-up chips.
 
----
+![Follow-up chips and donut chart](docs/images/v2-followup-donut.png)
 
-## Highlights
+## Architecture
 
-- **Three personas, one chat surface.** End user, ITIL fulfiller, leadership —
-  each gets a tailored toolset and prompt.
-- **Inline rich content.** A side workspace pane renders ECharts visualizations,
-  Mermaid diagrams, browsable catalog cards, and real ServiceNow catalog order
-  forms (with UI policies and client scripts honored), all updating live as the
-  model streams.
-- **Bring your own keys.** Anthropic API key + ServiceNow credentials live in
-  your browser's `localStorage` only. No backend, no telemetry, no data leaves
-  your machine except to those two endpoints.
-- **Persona-aware composition.** Tools, prompt blocks, and the workspace
-  artifact schema are all gated by persona — defense in depth for agent
-  capability scoping.
+```
+Browser ──────────────► Node backend (Hono) ─────► Amazon Bedrock
+React 19 + assistant-ui   POST /api/chat            Claude Opus 4.8
+ECharts workspace pane    AI SDK v6 agent loop
+                          server-side tools ──────► ServiceNow REST
+                          serves the built web app   (Table / Stats / PA)
+```
 
-## Screenshots
-
-### Generating a complex chart
-
-The leadership persona aggregates data via the ServiceNow Aggregate API,
-streams an ECharts option object into the workspace, and writes its
-commentary while the chart is still rendering.
-
-![Generating a chart](docs/images/screenshot-chart.png)
-
-### Ordering an iPhone from the Service Catalog
-
-A natural-language request resolves to the right `sc_cat_item`, then the
-real catalog order form is rendered live in the workspace — variables,
-UI policies, and client scripts all honored.
-
-![Ordering an iPhone](docs/images/screenshot-iphone-order.png)
-
-## What it does
-
-Three personas, one chat surface:
-
-- **End user** — browse the Service Catalog, submit requests through real
-  catalog forms, check the status of your own tickets.
-- **ITIL fulfiller** — query, update, comment on, reassign, and resolve
-  incidents and other records using semantic tools.
-- **Leadership** — explore Performance Analytics indicators, scorecards, and
-  ad-hoc aggregates as charts and diagrams. Also retains end-user catalog
-  access — leaders are employees too.
-
-The assistant chooses tools based on intent and renders rich content into a
-side **workspace** pane that updates live as the model streams.
+- **Self-hosted, one process in production.** The backend serves the built
+  frontend and routes both AI and ServiceNow calls. Credentials live in
+  server env — nothing sensitive reaches the browser.
+- **Server tools:** `sn_query_table`, `sn_aggregate`, `sn_get_scorecards`,
+  `sn_search_indicators`, `sn_get_indicator_trend`, `sn_schema`.
+- **Client tools:** the `update_workspace` interactable streams chart/diagram
+  artifacts into the pane live; `suggest_followups` renders clickable chips.
 
 ## Quickstart
+
+Requires Node 20.11+ and npm.
 
 ```bash
 git clone https://github.com/tehubersheezy/nowchat.git
 cd nowchat
+cp .env.example .env   # fill in ServiceNow + Bedrock settings
 npm install
-npm run dev
+npm run dev            # server on :3001, web on :5173
 ```
 
-Open http://localhost:5173 and you'll be prompted for:
-
-1. **Anthropic API key** — get one at https://console.anthropic.com.
-   Stored in your browser's `localStorage` only.
-2. **ServiceNow instance URL + credentials** — e.g. `https://devXXXXX.service-now.com`
-   plus a username and password. Also localStorage-only.
-
-Pick a persona from the toolbar (End User / ITIL / Leadership / All) and
-start a conversation.
-
-### Try it
-
-| Prompt                                                          | What happens                                |
-| --------------------------------------------------------------- | ------------------------------------------- |
-| *"I need to order a new laptop."*                               | Catalog browse → live order form            |
-| *"What's in my queue right now?"*                               | ITIL queue view, sorted oldest first        |
-| *"Show active incidents grouped by priority as a donut chart."* | ECharts donut in the workspace              |
-| *"Show MTTR trend for the last 90 days."*                       | Performance Analytics line chart with target line |
+Open http://localhost:5173.
 
 ## Configuration
 
-| Setting           | Where                                    | Default             |
-| ----------------- | ---------------------------------------- | ------------------- |
-| Anthropic API key | UI settings → localStorage               | (required)          |
-| Model             | UI settings (`nowchat:model` key)        | `claude-sonnet-4-6` |
-| Persona           | Toolbar (`nowchat:persona` key)          | `all`               |
-| ServiceNow auth   | UI settings (`nowchat:snow:credentials`) | (required)          |
+All vars are `NOWCHAT_`-prefixed so they never collide with ServiceNow/AWS
+variables exported in your shell profile.
 
-ServiceNow CORS is handled in dev by a Vite plugin proxy that reads an
-`X-Snow-Instance` header per request — no `vite.config.ts` changes needed
-when switching instances.
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `NOWCHAT_SN_INSTANCE` | yes | — | ServiceNow instance URL |
+| `NOWCHAT_SN_USERNAME` | yes | — | ServiceNow user (read access to ITSM + PA tables) |
+| `NOWCHAT_SN_PASSWORD` | yes | — | ServiceNow password |
+| `NOWCHAT_BEDROCK_REGION` | no | `us-east-1` | Bedrock region |
+| `NOWCHAT_BEDROCK_MODEL` | no | `us.anthropic.claude-opus-4-8` | Bedrock model / inference-profile ID |
+| `AWS_BEARER_TOKEN_BEDROCK` | no | — | Bedrock API key; omit to use the standard AWS credential chain |
+| `NOWCHAT_PORT` | no | `3001` | Server port |
 
-## How it's built
+Your AWS account needs model access granted for the chosen Claude model in
+the Bedrock console. Any Claude model on Bedrock works
+(`us.anthropic.claude-sonnet-4-6` is a good lower-cost option).
 
-- **Vite 7 + React 19 + TypeScript + Tailwind v4**
-- **[assistant-ui](https://github.com/assistant-ui/assistant-ui)** for chat
-  primitives and the `workspace` interactable
-- **[AI SDK v6](https://sdk.vercel.ai)** + **`@ai-sdk/anthropic`** with a
-  custom browser transport (`src/lib/anthropic-transport.ts`) that streams
-  direct to Anthropic
-- **ECharts** for visualizations, **Mermaid** for diagrams
-- Persona-aware tool / prompt / schema composition in
-  `src/lib/agent-config.ts` and `src/components/workspace.tsx`
+## Production
 
-See [`CLAUDE.md`](./CLAUDE.md) for an architectural tour aimed at
-contributors and AI coding assistants, and [`docs/proposal.md`](./docs/proposal.md)
-for a writeup of the production deployment model (ServiceNow-hosted,
-Bedrock-backed).
+```bash
+npm run build   # builds web/dist and compiles the server
+npm start       # serves app + API on NOWCHAT_PORT
+```
 
-## Scripts
+**The server has no built-in authentication.** It exposes your ServiceNow
+read access and Bedrock spend to anyone who can reach it — run it on a
+trusted network or behind your own auth proxy (SSO gateway, reverse proxy
+with OIDC, etc.).
 
-| Command           | What it does                          |
-| ----------------- | ------------------------------------- |
-| `npm run dev`     | Vite dev server on `:5173`            |
-| `npm run build`   | TypeScript build + Vite bundle        |
-| `npm run preview` | Preview the production bundle locally |
+## Development
 
-## Security notes
-
-- Your Anthropic key and ServiceNow password live in `localStorage` on your
-  machine and are sent only to those two services. **Don't run nowchat on a
-  shared device.**
-- Anthropic browser-direct usage requires
-  `anthropic-dangerous-direct-browser-access: true`, which the transport
-  sets automatically. This is appropriate for trusted, single-user setups
-  (your laptop, an internal-only deployment); not for exposing nowchat to
-  untrusted users.
+- `npm run dev` — server (tsx watch) + web (Vite) concurrently
+- `npm run typecheck` — both workspaces
+- `npm run build` — web bundle + server compile
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT

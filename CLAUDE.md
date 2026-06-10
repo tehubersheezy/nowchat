@@ -1,62 +1,61 @@
-# nowchat
+# nowchat (v2)
 
-Browser-only AI chat for ServiceNow. No backend secrets — user supplies their
-own Anthropic key + SN credentials via the UI; everything streams direct.
+Chat workspace for IT-ops leaders analyzing ServiceNow data. A Node backend
+routes both AI calls (Claude Opus 4.8 on Amazon Bedrock) and ServiceNow REST
+calls; the assistant-ui frontend renders ECharts into a live workspace pane.
 
-## Stack
-- Vite 7 + React 19 + TypeScript + Tailwind v4 (no postcss/tailwind config; tokens in `src/index.css` via `@theme`)
-- assistant-ui (shadcn-style components in `src/components/`) + AI SDK v6 + `@ai-sdk/anthropic`
-- ECharts for visualizations
+## Layout (npm workspaces)
+- `web/` — Vite 7 + React 19 + Tailwind v4 (tokens in `web/src/index.css` via
+  `@theme`; no tailwind config file) + assistant-ui 0.12.x
+- `server/` — Hono + AI SDK v6 + `@ai-sdk/amazon-bedrock` + ServiceNow client
+- Spec/plan history in `docs/superpowers/`; legacy v1 app lives at git commit
+  `6c665a6` (browser-direct Anthropic, catalog ordering, personas)
 
 ## Architectural anchor
-**Static-only deploy. There is no server.** Browser → Anthropic direct via
-custom AI SDK transport (`src/lib/anthropic-transport.ts`). ServiceNow CORS
-handled by a Vite-dev plugin proxy (`vite.config.ts`) that reads
-`X-Snow-Instance` header per request. Don't suggest backend patterns.
+**The backend routes everything; secrets are server env only.** Browser →
+`POST /api/chat` (assistant-ui `AssistantChatTransport`, forwards frontend
+tools + system) → `streamText` agent loop → ServiceNow tools execute
+server-side. In production the server serves `web/dist`. Don't reintroduce
+browser-held credentials.
 
-## Agent composition (read this before changing tools or prompts)
-- `src/lib/agent-config.ts` is the central registry: tool definitions, prompt
-  blocks, suggestions, all keyed by `Persona` (`end_user` / `itil` /
-  `leadership` / `all`). Transport takes optional `persona`, defaults to `all`.
-- Designed for multi-agent — `delegate_to_X` tools would slot in here.
-- Tool groups: `core`, `catalog_browse`, `catalog_submit`, `tickets_read`,
-  `tickets_write`, `analytics`. Each persona maps to a subset.
+## Agent composition (server/src/agent/)
+- `prompt.ts` — system prompt blocks: mission, ITSM data model, KPI library,
+  role guidance (`process_owner` / `team_lead` / `director`), workspace +
+  chart rules. Role arrives in the request body from the web app.
+- `tools.ts` — `buildServerTools(snow)`: sn_query_table, sn_aggregate,
+  sn_get_scorecards, sn_search_indicators, sn_get_indicator_trend, sn_schema,
+  suggest_followups. All read-only; SN failures return `{error}` strings so
+  the model can adapt.
+- `web/src/components/workspace.tsx` — `update_workspace` interactable
+  (artifact kinds: `chart`, `mermaid`, `empty`); forwarded to the server
+  automatically and wrapped with `frontendTools` in `server/src/index.ts`.
 
-## Tool conventions
-- `render_*` tools = UI-rendering (chart, catalog_form, catalog_items). Each
-  has a `makeAssistantToolUI` component in `src/components/`. **Exempt new
-  render-tools from grouping** in `src/components/assistant-ui/thread.tsx`'s
-  `groupBy` so they render inline.
-- `sn_*` tools = SN data. Helpers in `src/lib/snow-client.ts`.
-
-## Files of note
-- `src/catalog/` — 1.7k LOC catalog form (UI policies, client scripts, 17
-  variable renderers). Wired via `snow-client.ts`. Don't blindly refactor.
-- `src/lib/snow-client.ts` — every SN HTTP call. Auth pulled from localStorage
-  per-request.
-- `skills/` — vendored assistant-ui guidance (read `skills/setup/SKILL.md`,
-  `skills/runtime/SKILL.md` for AI SDK + assistant-ui patterns).
-
-## Conventions
-- shadcn copy-paste: components under `src/components/ui/` and
-  `src/components/assistant-ui/` are owned and edited in place.
-  `npx assistant-ui add` may overwrite — check git diff before re-running.
-- localStorage keys namespaced `nowchat:*` (`anthropic_api_key`, `model`,
-  `persona`, `snow:credentials`).
-- Persona switching resets the thread via `key={persona}` on `<Chat>` —
-  intentional, don't replace with imperative clearing.
+## Conventions & gotchas
+- Env vars are `NOWCHAT_*`-prefixed deliberately — Node's `--env-file` lets
+  inherited shell vars win, and this machine exports global `SN_USERNAME`/
+  `SN_PASSWORD` for other tooling. Don't rename them back.
+- `server/` uses NodeNext modules: relative imports need `.js` extensions.
+- Root `package.json` pins `@assistant-ui/store@0.2.13` via `overrides`
+  (0.2.14 peer-requires tap@0.6 which conflicts with react@0.12.28).
+- Role switch remounts `<Chat key={role}>` and resets the thread —
+  intentional.
+- assistant-ui scaffold components under `web/src/components/assistant-ui/`
+  and `ui/` are owned and edited in place (shadcn-style).
+- New render-tools must be added to the `groupBy` exemption list in
+  `web/src/components/assistant-ui/thread.tsx`.
 
 ## Commands
-- `npm run dev` — Vite dev server (`:5173`)
-- `npx tsc -b --force` — full typecheck (run after substantive changes)
-- `npm run build` — typecheck + bundle
-- Restart Vite (not HMR) when `vite.config.ts` or the SN proxy plugin changes.
+- `npm run dev` — server (tsx watch, `:3001` or `NOWCHAT_PORT`) + web (Vite
+  `:5173`, proxies `/api` using the root `.env`)
+- `npm run typecheck` / `npm run build` — both workspaces
+- Restart dev (not HMR) after changing `vite.config.ts` or `.env`.
 
-## Gotchas
-- `tsconfig.app.json` excludes `**/__tests__/**` and `**/*.test.*`; vitest
-  isn't installed.
-- Anthropic SDK browser usage requires `anthropic-dangerous-direct-browser-access: true`
-  header (already set in the transport).
-- `stopWhen: stepCountIs(8)` in the transport caps multi-step tool loops.
-- A sandbox SN instance is available for live-API probing — ask Abey for
-  instance + creds; don't commit them.
+## Verification
+- No test framework (intentional). Verify: typecheck + build + live probe.
+- Sandbox SN instance creds belong in `.env` (gitignored) — ask Abey; never
+  commit them.
+- The local AWS account has Sonnet 4.6 / Haiku 4.5 Bedrock access but NOT
+  Opus-tier (as of 2026-06-09); set
+  `NOWCHAT_BEDROCK_MODEL=us.anthropic.claude-sonnet-4-6` for local runs until
+  Opus 4.8 access is granted in the Bedrock console.
+- `GET /api/health` checks ServiceNow reachability and reports the model.
