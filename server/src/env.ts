@@ -1,4 +1,26 @@
-const REQUIRED = ["SN_INSTANCE", "SN_USERNAME", "SN_PASSWORD"] as const;
+import path from "node:path";
+
+// Vars are NOWCHAT_-prefixed because Node's --env-file gives the inherited
+// shell environment precedence over the file; unprefixed names like
+// SN_USERNAME collide with globally exported ServiceNow tooling creds.
+const REQUIRED = [
+  "NOWCHAT_SN_INSTANCE",
+  "NOWCHAT_SN_USERNAME",
+  "NOWCHAT_SN_PASSWORD",
+] as const;
+
+// `tsx watch` drops Node's --env-file flag on hot-reload, so the env vanishes
+// on the first file-change restart. Load the root .env here too (resolved from
+// this module, not cwd) so the server survives restarts however it was
+// launched. process.loadEnvFile doesn't override vars already in process.env,
+// preserving the "inherited shell environment wins" precedence.
+function loadEnvFile(): void {
+  try {
+    process.loadEnvFile(path.resolve(import.meta.dirname, "../../.env"));
+  } catch {
+    // .env may be absent (e.g. CI with real env vars exported); ignore.
+  }
+}
 
 export interface Env {
   snInstance: string;
@@ -11,6 +33,7 @@ export interface Env {
 }
 
 export function loadEnv(): Env {
+  loadEnvFile();
   const missing = REQUIRED.filter((key) => !process.env[key]);
   if (missing.length > 0) {
     throw new Error(
@@ -18,12 +41,13 @@ export function loadEnv(): Env {
     );
   }
   return {
-    snInstance: process.env.SN_INSTANCE!.replace(/\/+$/, ""),
-    snUsername: process.env.SN_USERNAME!,
-    snPassword: process.env.SN_PASSWORD!,
-    bedrockRegion: process.env.BEDROCK_REGION ?? "us-east-1",
-    bedrockModel: process.env.BEDROCK_MODEL ?? "us.anthropic.claude-opus-4-8",
+    snInstance: process.env.NOWCHAT_SN_INSTANCE!.replace(/\/+$/, ""),
+    snUsername: process.env.NOWCHAT_SN_USERNAME!,
+    snPassword: process.env.NOWCHAT_SN_PASSWORD!,
+    bedrockRegion: process.env.NOWCHAT_BEDROCK_REGION ?? "us-east-1",
+    bedrockModel:
+      process.env.NOWCHAT_BEDROCK_MODEL ?? "us.anthropic.claude-opus-4-8",
     bedrockApiKey: process.env.AWS_BEARER_TOKEN_BEDROCK || undefined,
-    port: Number(process.env.PORT ?? 3001),
+    port: Number(process.env.NOWCHAT_PORT ?? 3001),
   };
 }
