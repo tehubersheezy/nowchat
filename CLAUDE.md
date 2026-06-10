@@ -36,7 +36,7 @@ browser-held credentials.
   `SN_PASSWORD` for other tooling. Don't rename them back.
 - `server/` uses NodeNext modules: relative imports need `.js` extensions.
 - Root `package.json` pins `@assistant-ui/store@0.2.13` via `overrides`
-  (0.2.14 peer-requires tap@0.6 which conflicts with react@0.12.28).
+  (0.2.14 peer-requires tap@0.6 which conflicts with @assistant-ui/react@0.12.28).
 - Role switch remounts `<Chat key={role}>` and resets the thread —
   intentional.
 - assistant-ui scaffold components under `web/src/components/assistant-ui/`

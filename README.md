@@ -30,13 +30,14 @@ ECharts workspace pane    AI SDK v6 agent loop
   frontend and routes both AI and ServiceNow calls. Credentials live in
   server env — nothing sensitive reaches the browser.
 - **Server tools:** `sn_query_table`, `sn_aggregate`, `sn_get_scorecards`,
-  `sn_search_indicators`, `sn_get_indicator_trend`, `sn_schema`.
-- **Client tools:** the `update_workspace` interactable streams chart/diagram
-  artifacts into the pane live; `suggest_followups` renders clickable chips.
+  `sn_search_indicators`, `sn_get_indicator_trend`, `sn_schema`, and
+  `suggest_followups` (rendered as clickable chips in the thread).
+- **Client tool:** the `update_workspace` interactable streams chart/diagram
+  artifacts into the pane live.
 
 ## Quickstart
 
-Requires Node 20.11+ and npm.
+Requires Node 20.12+ and npm.
 
 ```bash
 git clone https://github.com/tehubersheezy/nowchat.git
@@ -62,6 +63,7 @@ variables exported in your shell profile.
 | `NOWCHAT_BEDROCK_MODEL` | no | `us.anthropic.claude-opus-4-8` | Bedrock model / inference-profile ID |
 | `AWS_BEARER_TOKEN_BEDROCK` | no | — | Bedrock API key; omit to use the standard AWS credential chain |
 | `NOWCHAT_PORT` | no | `3001` | Server port |
+| `NOWCHAT_API_ORIGIN` | no | derived from `NOWCHAT_PORT` | Dev-only: overrides the Vite proxy target for `/api` |
 
 Your AWS account needs model access granted for the chosen Claude model in
 the Bedrock console. Any Claude model on Bedrock works
