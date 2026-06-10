@@ -14,5 +14,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
+  },
+  "overrides": {
+    "@assistant-ui/store": "0.2.13"
   }
 }
